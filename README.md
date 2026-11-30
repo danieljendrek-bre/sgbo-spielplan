@@ -1,6 +1,7 @@
 # SGBO Handball – automatischer Spielplan
 
-Holt stündlich den kompletten Spielplan samt Ergebnissen von nuLiga (HVNB) und stellt ihn als `spiele.json` bereit.
+Holt stündlich den kompletten Spielplan samt Ergebnissen und den Tabellenstand von nuLiga (HVNB) und stellt beides als
+`spiele.json` und `tabellen.json` bereit. Ohne Änderungen wird `updated` einmal täglich erneuert (Lebenszeichen).
 Die Handball-Seiten lesen diese Datei; ist sie nicht erreichbar, zeigen sie automatisch die eingebauten Daten.
 
 ## Einrichtung (einmalig, ca. 10 Minuten, kostenlos)
