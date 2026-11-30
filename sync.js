@@ -87,7 +87,7 @@ async function main() {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const rows = parseTable(await r.text());
       if (rows.length) tables.push({ team: T.team, league: T.league, rows });
-      else console.log(T.team.padEnd(20), 'ohne Tabelle (Spielklasse ohne Wertung)');
+      else { tableErrors.push(T.team); console.log(T.team.padEnd(20), 'ohne Tabelle (Spielklasse ohne Wertung oder Seitenaufbau geändert)') }
     } catch (e) { tableErrors.push(T.team); console.error('FEHLER Tabelle', T.team, e.message) }
     await sleep(700);
   }
@@ -95,16 +95,16 @@ async function main() {
   let old = []; try { old = JSON.parse(fs.readFileSync(OUT, 'utf8')).games || [] } catch (e) { }
   const failed = new Set(errors.map(e => e.split(':')[0]));
   old.filter(g => failed.has(g.team)).forEach(g => games.push(g));
-  if (games.length < 20) { console.error('Zu wenige Spiele (' + games.length + ') – Datei bleibt unverändert.'); process.exit(1) }
-  games.sort((a, b) => (a.d + a.t + a.team).localeCompare(b.d + b.t + b.team));
-  const now = new Date().toISOString();
-  if (write(OUT, { updated: now, source: 'nuLiga / HVNB', games })) console.log('Geschrieben:', games.length, 'Spiele ->', OUT);
-  else console.log('Spiele: keine Änderungen.');
-  // Tabellen: bei Teilausfall alte Tabelle dieser Mannschaften behalten
+  // Tabellen: bei Ausfall (oder plötzlich fehlender Tabelle) alten Stand dieser Mannschaften behalten
   let oldTables = []; try { oldTables = JSON.parse(fs.readFileSync(OUT_TABLES, 'utf8')).tables || [] } catch (e) { }
   oldTables.filter(t => tableErrors.includes(t.team)).forEach(t => tables.push(t));
   tables.sort((a, b) => TEAMS.findIndex(T => T.team === a.team) - TEAMS.findIndex(T => T.team === b.team));
+  const now = new Date().toISOString();
   if (tables.length && write(OUT_TABLES, { updated: now, source: 'nuLiga / HVNB', tables })) console.log('Geschrieben:', tables.length, 'Tabellen ->', OUT_TABLES);
+  if (games.length < 20) { console.error('Zu wenige Spiele (' + games.length + ') – spiele.json bleibt unverändert.'); process.exit(1) }
+  games.sort((a, b) => (a.d + a.t + a.team).localeCompare(b.d + b.t + b.team));
+  if (write(OUT, { updated: now, source: 'nuLiga / HVNB', games })) console.log('Geschrieben:', games.length, 'Spiele ->', OUT);
+  else console.log('Spiele: keine Änderungen.');
   if (errors.length) console.log('Teilfehler:', errors.join(' | '));
 }
 main().catch(e => { console.error(e); process.exit(1) });
