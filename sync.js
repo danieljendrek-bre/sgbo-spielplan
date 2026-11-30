@@ -37,7 +37,8 @@ function parse(html) {
     for (const c of rows.slice(hi + 1)) {
       if (c.length < 6) continue; const off = H.length - c.length; const g = i => (i >= 0 && i - off >= 0) ? c[i - off] : '';
       const di = c.findIndex(x => /^\d{2}\.\d{2}\.\d{4}$/.test(x)); if (di >= 0) date = c[di];
-      const time = g(col.t), home = g(col.home), away = g(col.away), res = g(col.away + 1);
+      const time = (/^(\d{1,2}:\d{2})/.exec(g(col.t)) || [])[1] || '', home = g(col.home)  // „17:00 t“ = verlegt: Kennzeichen ignorieren
+      , away = g(col.away), res = g(col.away + 1);
       if (!/^\d{1,2}:\d{2}$/.test(time) || !home || !away || /spielfrei/i.test(home + away) || !date) continue;
       const [dd, mm, yy] = date.split('.');
       out.push({ d: `${yy}-${mm}-${dd}`, t: time.padStart(5, '0'), h: home, a: away, v: g(col.ort), nr: g(col.nr), res: /^\d+:\d+$/.test(res) ? res : '' });
