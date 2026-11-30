@@ -5,6 +5,8 @@ const fs = require('fs'), path = require('path');
 const BASE = 'https://hvnb-handball.liga.nu/cgi-bin/WebObjects/nuLigaHBDE.woa/wa/';
 const UA = 'SGBO-Spielplan-Sync/1.0 (Vereinswebseite sgbo.de; Kontakt: handball-leitung@sgbo.de)';
 const OUT = path.join(__dirname, 'docs', 'spiele.json');
+const OUT_TABLES = path.join(__dirname, 'docs', 'tabellen.json');
+const DAY = 24 * 3600 * 1000;
 
 // Mannschaft -> nuLiga-Gruppe (Saison 2026/27). Neue Saison: hier Gruppen-IDs und Meisterschaft ergänzen.
 const TEAMS = [
@@ -44,8 +46,32 @@ function parse(html) {
   return out;
 }
 
+// Tabellenstand einer Gruppe: Rang, Mannschaft, Begegnungen, S, U, N, Tore, +/-, Punkte
+function parseTable(html) {
+  for (const t of html.split(/<table/i).slice(1)) {
+    if (!/Rang/.test(t) || !/Punkte/.test(t)) continue;
+    const rows = t.split(/<tr/i).slice(1).map(tr => [...tr.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => txt(m[1])));
+    const H = rows.find(r => r.includes('Rang')); if (!H) continue;
+    const c = n => H.indexOf(n);
+    return rows.filter(r => /^\d+$/.test(r[c('Rang')] || '')).map(r => ({
+      rank: +r[c('Rang')], team: r[c('Mannschaft')], games: +r[c('Begegnungen')] || 0, won: +r[c('S')] || 0, draw: +r[c('U')] || 0,
+      lost: +r[c('N')] || 0, goals: r[c('Tore')] || '', diff: r[c('+/-')] || '', points: r[c('Punkte')] || '',
+    }));
+  }
+  return [];
+}
+
+/** Schreibt die Datei, wenn sich der Inhalt geändert hat oder das letzte Lebenszeichen älter als einen Tag ist. */
+function write(file, body) {
+  let prev = null; try { prev = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (e) { }
+  const same = prev && JSON.stringify({ ...prev, updated: '' }) === JSON.stringify({ ...body, updated: '' });
+  if (same && Date.now() - Date.parse(prev.updated) < DAY) return false;
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(body));
+  return true;
+}
+
 async function main() {
-  const games = []; const errors = [];
+  const games = []; const errors = []; const tables = []; const tableErrors = [];
   for (const T of TEAMS) {
     const url = BASE + 'groupPage?championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&displayDetail=meetings&displayTyp=gesamt&group=' + T.group;
     try {
@@ -56,6 +82,14 @@ async function main() {
       console.log(T.team.padEnd(20), mine.length, 'Spiele,', mine.filter(x => x.res).length, 'mit Ergebnis');
     } catch (e) { errors.push(T.team + ': ' + e.message); console.error('FEHLER', T.team, e.message) }
     await sleep(700); // schonend gegenüber nuLiga
+    try {
+      const r = await fetch(BASE + 'groupPage?championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&group=' + T.group, { headers: { 'User-Agent': UA } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const rows = parseTable(await r.text());
+      if (rows.length) tables.push({ team: T.team, league: T.league, rows });
+      else console.log(T.team.padEnd(20), 'ohne Tabelle (Spielklasse ohne Wertung)');
+    } catch (e) { tableErrors.push(T.team); console.error('FEHLER Tabelle', T.team, e.message) }
+    await sleep(700);
   }
   // Schutz: bei Teilausfall alte Daten dieser Mannschaften behalten
   let old = []; try { old = JSON.parse(fs.readFileSync(OUT, 'utf8')).games || [] } catch (e) { }
@@ -63,11 +97,14 @@ async function main() {
   old.filter(g => failed.has(g.team)).forEach(g => games.push(g));
   if (games.length < 20) { console.error('Zu wenige Spiele (' + games.length + ') – Datei bleibt unverändert.'); process.exit(1) }
   games.sort((a, b) => (a.d + a.t + a.team).localeCompare(b.d + b.t + b.team));
-  const prev = (() => { try { return fs.readFileSync(OUT, 'utf8') } catch (e) { return '' } })();
-  const body = { updated: new Date().toISOString(), source: 'nuLiga / HVNB', games };
-  const strip = s => s.replace(/"updated":"[^"]*",?/, '');
-  if (prev && strip(prev) === strip(JSON.stringify(body))) { console.log('Keine Änderungen.'); return }
-  fs.mkdirSync(path.dirname(OUT), { recursive: true }); fs.writeFileSync(OUT, JSON.stringify(body));
-  console.log('Geschrieben:', games.length, 'Spiele ->', OUT); if (errors.length) console.log('Teilfehler:', errors.join(' | '));
+  const now = new Date().toISOString();
+  if (write(OUT, { updated: now, source: 'nuLiga / HVNB', games })) console.log('Geschrieben:', games.length, 'Spiele ->', OUT);
+  else console.log('Spiele: keine Änderungen.');
+  // Tabellen: bei Teilausfall alte Tabelle dieser Mannschaften behalten
+  let oldTables = []; try { oldTables = JSON.parse(fs.readFileSync(OUT_TABLES, 'utf8')).tables || [] } catch (e) { }
+  oldTables.filter(t => tableErrors.includes(t.team)).forEach(t => tables.push(t));
+  tables.sort((a, b) => TEAMS.findIndex(T => T.team === a.team) - TEAMS.findIndex(T => T.team === b.team));
+  if (tables.length && write(OUT_TABLES, { updated: now, source: 'nuLiga / HVNB', tables })) console.log('Geschrieben:', tables.length, 'Tabellen ->', OUT_TABLES);
+  if (errors.length) console.log('Teilfehler:', errors.join(' | '));
 }
 main().catch(e => { console.error(e); process.exit(1) });
