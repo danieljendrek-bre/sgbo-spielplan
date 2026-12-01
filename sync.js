@@ -16,10 +16,15 @@ const TEAMS = [
   { team: '1. Damen', champ: 'HRBN 26/27', group: 489358, league: 'Regionsoberliga Frauen Süd' },
   { team: '2. Damen', champ: 'HRBN 26/27', group: 489628, league: 'Regionsliga Frauen Süd' },
   { team: 'Weibliche C-Jugend', champ: 'HRBN 26/27', group: 489796, league: 'Regionsoberliga wJC' },
-  { team: 'Weibliche D-Jugend', champ: 'HRBN 26/27', group: 489570, league: 'Regionsliga wJD' },
-  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 506401, league: 'Regionsklasse wJE' },
-  { team: 'Männliche D-Jugend', champ: 'HRBN 26/27', group: 489353, league: 'Regionsklasse mJD' },
-  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 506381, league: 'Regionsklasse mJE' },
+  // D- und E-Jugend: Hauptrunde (ab Oktober) und abgeschlossene Vorrunde. Tabelle nur aus der D-Hauptrunde (E-Jugend spielt ohne Wertung).
+  { team: 'Weibliche D-Jugend', champ: 'HRBN 26/27', group: 526425, league: 'Regionsklasse wJD Hauptrunde' },
+  { team: 'Weibliche D-Jugend', champ: 'HRBN 26/27', group: 489570, league: 'Regionsliga wJD', table: false },
+  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 526432, league: 'Regionsklasse wJE Hauptrunde', table: false },
+  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 506401, league: 'Regionsklasse wJE', table: false },
+  { team: 'Männliche D-Jugend', champ: 'HRBN 26/27', group: 525802, league: 'Regionsklasse mJD Hauptrunde' },
+  { team: 'Männliche D-Jugend', champ: 'HRBN 26/27', group: 489353, league: 'Regionsklasse mJD', table: false },
+  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 525826, league: 'Regionsklasse gJE Hauptrunde', table: false },
+  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 506381, league: 'Regionsklasse mJE', table: false },
 ];
 
 const dec = s => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&auml;/g, 'ä').replace(/&ouml;/g, 'ö').replace(/&uuml;/g, 'ü').replace(/&Auml;/g, 'Ä').replace(/&Ouml;/g, 'Ö').replace(/&Uuml;/g, 'Ü').replace(/&szlig;/g, 'ß').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
@@ -72,7 +77,7 @@ function write(file, body) {
 }
 
 async function main() {
-  const games = []; const errors = []; const tables = []; const tableErrors = [];
+  const games = []; const errors = []; const tables = []; const tableErrors = []; const failedKeys = new Set();
   for (const T of TEAMS) {
     const url = BASE + 'groupPage?championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&displayDetail=meetings&displayTyp=gesamt&group=' + T.group;
     try {
@@ -81,8 +86,9 @@ async function main() {
       if (!mine.length) throw new Error('keine Spiele gefunden (Seitenaufbau geändert oder Saison noch leer?)');
       mine.forEach(x => games.push(Object.assign({}, x, { team: T.team, league: T.league })));
       console.log(T.team.padEnd(20), mine.length, 'Spiele,', mine.filter(x => x.res).length, 'mit Ergebnis');
-    } catch (e) { errors.push(T.team + ': ' + e.message); console.error('FEHLER', T.team, e.message) }
+    } catch (e) { errors.push(T.team + ': ' + e.message); failedKeys.add(T.team + '|' + T.league); console.error('FEHLER', T.team, e.message) }
     await sleep(700); // schonend gegenüber nuLiga
+    if (T.table === false) continue; // Tabelle kommt aus der aktuellen Runde
     try {
       const r = await fetch(BASE + 'groupPage?championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&group=' + T.group, { headers: { 'User-Agent': UA } });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -94,8 +100,8 @@ async function main() {
   }
   // Schutz: bei Teilausfall alte Daten dieser Mannschaften behalten
   let old = []; try { old = JSON.parse(fs.readFileSync(OUT, 'utf8')).games || [] } catch (e) { }
-  const failed = new Set(errors.map(e => e.split(':')[0]));
-  old.filter(g => failed.has(g.team)).forEach(g => games.push(g));
+  // je Staffel (Mannschaft + Liga): eine Mannschaft kann Vor- und Hauptrunde haben
+  old.filter(g => failedKeys.has(g.team + '|' + g.league)).forEach(g => games.push(g));
   // Tabellen: bei Ausfall (oder plötzlich fehlender Tabelle) alten Stand dieser Mannschaften behalten
   let oldTables = []; try { oldTables = JSON.parse(fs.readFileSync(OUT_TABLES, 'utf8')).tables || [] } catch (e) { }
   oldTables.filter(t => tableErrors.includes(t.team)).forEach(t => tables.push(t));
