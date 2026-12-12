@@ -6,9 +6,9 @@ const URL = 'https://booking.locaboo.com/de/landessportbund-bremen/kalenderbuchu
 const HAUPT = /BSA Hemelingen|Wilhelm-Olbers|Parsevalstra|BSA Blockdiek/i;
 const NAEHE = /Sebaldsbr|Gesamtschule Bremen-Ost- Dreifach|Koblenzer|Schevemoor|Julius-Brecht|Kurt-Schumacher|Gymnasium Horn|Gesamtschule Mitte|Habenhausen/i;
 const GROSS = /dreifach|doppel|zweifach|mehrzweck|BSA |Halle 1/i;
-const FENSTER = { werktag: ['16:00', '22:00'], wochenende: ['09:00', '20:00'] }; // Mo–Fr / Sa–So
+const FENSTER = ['16:00', '22:00']; // nur Mo–Fr (Daniel, 12.12.)
 const MIN_MINUTEN = 60;
-const MONATE = 12;
+const MONATE = 36; // öffentlich sichtbare Buchungen reichen derzeit bis Ende 2028
 
 const tag = (d) => d.toISOString().slice(0, 10);
 const min = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -24,6 +24,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
 
   const heute = new Date(); heute.setUTCHours(0, 0, 0, 0);
   const events = [], sperren = {};
+  let letzte = null; // letzter Monat mit Buchungen
   for (let i = 0; i < MONATE; i++) {
     const von = new Date(heute); von.setUTCMonth(von.getUTCMonth() + i);
     const bis = new Date(von); bis.setUTCMonth(bis.getUTCMonth() + 1); bis.setUTCDate(bis.getUTCDate() - 1);
@@ -32,7 +33,8 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
     }).done(ok).fail((x) => ok({ fehler: x.status }))), { from: tag(von), to: tag(bis), mode: 'Week', date: tag(von), locations: hallen.map((h) => h.id) });
     if (r.fehler || !Array.isArray(r.events)) throw new Error(`Locaboo antwortet nicht (${tag(von)}): ${r.fehler}`);
     for (const e of r.events) events.push({ r: String(e.resource), s: e.start, e: e.end, k: e.customer_name || '' });
-    for (const [id, list] of Object.entries(r.holidays || {})) for (const h of list) if (h.is_closing_time || h.is_holiday) (sperren[id] ||= []).push([h.from, h.to]);
+    letzte = r.events.length ? tag(bis) : letzte;
+    for (const [id, list] of Object.entries(r.holidays || {})) for (const h of list) if (h.is_closing_time || h.is_holiday) { const l = (sperren[id] ||= []); if (!l.some((x) => x[0] === h.from && x[1] === h.to)) l.push([h.from, h.to, h.title || '']) }
   }
   await browser.close();
 
@@ -48,7 +50,8 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
   for (let i = 0; i <= MONATE * 31; i++) {
     const d = new Date(heute); d.setUTCDate(d.getUTCDate() + i);
     const day = tag(d), wd = (d.getUTCDay() + 6) % 7; // 0 = Mo
-    const [a, b] = (wd < 5 ? FENSTER.werktag : FENSTER.wochenende).map(min);
+    if (wd > 4) continue;
+    const [a, b] = FENSTER.map(min);
     for (const h of hallen) {
       if ((sperren[h.id] || []).some(([f, t]) => f.slice(0, 10) <= day && day <= t.slice(0, 10))) continue;
       const busy = (belegt.get(`${h.id}|${day}`) || []).sort((x, y) => x[0] - y[0]);
@@ -57,7 +60,14 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
       if (b - t >= MIN_MINUTEN) frei.push([h.id, day, hhmm(t), hhmm(b)]);
     }
   }
-  const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, frei: frei.filter(([, , s, e]) => min(e) - min(s) >= MIN_MINUTEN) };
+  const sgbo = new Map();
+  for (const e of events.filter((x) => x.k === 'SGBO')) {
+    const d = e.s.slice(0, 10), wd = (new Date(d).getUTCDay() + 6) % 7 + 1;
+    const k = [e.r, wd, e.s.slice(11, 16), e.e.slice(11, 16)].join('|');
+    const v = sgbo.get(k) || sgbo.set(k, [d, d]).get(k); if (d < v[0]) v[0] = d; if (d > v[1]) v[1] = d;
+  }
+  const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, buchungenBis: letzte, sperren: Object.fromEntries(Object.entries(sperren).filter(([id]) => hallen.some((h) => h.id === id))),
+    sgbo: [...sgbo].map(([k, v]) => [...k.split('|').map((x, i) => (i === 1 ? Number(x) : x)), ...v]), frei: frei.filter(([, , s, e]) => min(e) - min(s) >= MIN_MINUTEN) };
   fs.writeFileSync('docs/hallen-frei.json', JSON.stringify(out));
   console.log('Hallen:', hallen.length, 'Events:', events.length, 'Freie Zeiten:', out.frei.length, 'Bytes:', JSON.stringify(out).length);
   for (const g of ['haupt', 'naehe']) for (const h of hallen.filter((x) => x.gruppe === g)) console.log(g, h.name, out.frei.filter((f) => f[0] === h.id).length);
