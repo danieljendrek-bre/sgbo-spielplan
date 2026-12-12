@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: '35 * * * *'   # stündlich um :35; die Datenbank holt die Datei zur vollen Stunde
   push:
-    branches: [main, claude/project-thread-3p67cj]
+    branches: [main]
     paths: [locaboo/*.js, .github/workflows/locaboo.yml]
   workflow_dispatch:
 
