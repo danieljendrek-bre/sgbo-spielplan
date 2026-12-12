@@ -1,4 +1,5 @@
-// Freie Zeiten in großen Bremer Hallen aus dem öffentlichen Locaboo-Kalender (LSB Bremen), 12 Monate voraus. Nur lesen.
+// Freie Zeiten in großen Bremer Hallen aus dem öffentlichen Locaboo-Kalender (LSB Bremen), 36 Monate voraus. Nur lesen.
+// Ergebnis docs/hallen-frei.json (GitHub Pages); die SGBO-Datenbank holt die Datei stündlich und meldet neu frei gewordene Zeiten.
 const { chromium } = require('playwright');
 const fs = require('fs');
 
@@ -26,6 +27,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
   const heute = new Date(); heute.setUTCHours(0, 0, 0, 0);
   const events = [], sperren = {};
   let letzte = null; // letzter Monat mit Buchungen
+  let leer = null; // erster Monat ohne Buchungen
   for (let i = 0; i < MONATE; i++) {
     const von = new Date(heute); von.setUTCMonth(von.getUTCMonth() + i);
     const bis = new Date(von); bis.setUTCMonth(bis.getUTCMonth() + 1); bis.setUTCDate(bis.getUTCDate() - 1);
@@ -34,6 +36,9 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
     }).done(ok).fail((x) => ok({ fehler: x.status }))), { from: tag(von), to: tag(bis), mode: 'Week', date: tag(von), locations: hallen.map((h) => h.id) });
     if (r.fehler || !Array.isArray(r.events)) throw new Error(`Locaboo antwortet nicht (${tag(von)}): ${r.fehler}`);
     for (const e of r.events) events.push({ r: String(e.resource), s: e.start, e: e.end, k: e.customer_name || '', t: e.booking_title || '' });
+    // Ein leerer Monat mitten im Zeitraum heißt: Locaboo hat nicht vollständig geantwortet (sonst wäre alles „frei“). Abbrechen, nichts speichern.
+    if (r.events.length && leer) throw new Error(`Locaboo: Monat ab ${leer} ohne Buchungen, danach wieder Buchungen – Abruf unvollständig`);
+    if (!r.events.length && !leer) leer = tag(von);
     letzte = r.events.length ? tag(bis) : letzte;
     for (const [id, list] of Object.entries(r.holidays || {})) for (const h of list) if (h.is_closing_time || h.is_holiday) { const l = (sperren[id] ||= []); if (!l.some((x) => x[0] === h.from && x[1] === h.to)) l.push([h.from, h.to, h.title || '']) }
   }
@@ -75,9 +80,13 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
     const v = lang.get(k) || lang.set(k, [e.s.slice(0, 10), e.e.slice(0, 10), 0]).get(k);
     if (e.s.slice(0, 10) < v[0]) v[0] = e.s.slice(0, 10); if (e.e.slice(0, 10) > v[1]) v[1] = e.e.slice(0, 10); v[2]++;
   }
-  const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, buchungenBis: letzte, sperren: Object.fromEntries(Object.entries(sperren).filter(([id]) => hallen.some((h) => h.id === id))),
-    lang: [...lang].map(([k, v]) => [k.split('|')[0], k.split('|').slice(1).join('|'), ...v]),
+  const bekannt = (id) => hallen.some((h) => h.id === id);
+  const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, buchungenBis: letzte, sperren: Object.fromEntries(Object.entries(sperren).filter(([id]) => bekannt(id))),
+    lang: [...lang].map(([k, v]) => [k.split('|')[0], k.split('|').slice(1).join('|'), ...v]).filter(([id]) => bekannt(id)),
     sgbo: [...sgbo].map(([k, v]) => [...k.split('|').map((x, i) => (i === 1 ? Number(x) : x)), ...v]), frei: frei.filter(([, , s, e]) => min(e) - min(s) >= MIN_MINUTEN) };
+  // Nur speichern, wenn sich mehr als der Zeitstempel geändert hat (sonst jede Stunde ein Commit)
+  const alt = fs.existsSync('docs/hallen-frei.json') ? JSON.parse(fs.readFileSync('docs/hallen-frei.json', 'utf8')) : null;
+  if (alt && JSON.stringify({ ...alt, stand: '' }) === JSON.stringify({ ...out, stand: '' })) { console.log('Unverändert.'); return; }
   fs.writeFileSync('docs/hallen-frei.json', JSON.stringify(out));
   console.log('Hallen:', hallen.length, 'Events:', events.length, 'Freie Zeiten:', out.frei.length, 'Bytes:', JSON.stringify(out).length);
   for (const g of ['haupt', 'naehe']) for (const h of hallen.filter((x) => x.gruppe === g)) console.log(g, h.name, out.frei.filter((f) => f[0] === h.id).length);
