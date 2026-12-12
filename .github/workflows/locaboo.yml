@@ -3,7 +3,7 @@ name: Locaboo-Hallenbelegung lesen
 on:
   push:
     branches: [claude/project-thread-3p67cj]
-    paths: [locaboo/frei.js, .github/workflows/locaboo.yml]
+    paths: [locaboo/*.js, .github/workflows/locaboo.yml]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 20
       - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
-      - run: node locaboo/frei.js
+      - run: node locaboo/horizont.js
       - name: Ergebnis speichern
         run: |
           git config user.name "sgbo-spielplan-bot"
