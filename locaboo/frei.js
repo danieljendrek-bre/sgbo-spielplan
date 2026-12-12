@@ -84,9 +84,9 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
   const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, buchungenBis: letzte, sperren: Object.fromEntries(Object.entries(sperren).filter(([id]) => bekannt(id))),
     lang: [...lang].map(([k, v]) => [k.split('|')[0], k.split('|').slice(1).join('|'), ...v]).filter(([id]) => bekannt(id)),
     sgbo: [...sgbo].map(([k, v]) => [...k.split('|').map((x, i) => (i === 1 ? Number(x) : x)), ...v]), frei: frei.filter(([, , s, e]) => min(e) - min(s) >= MIN_MINUTEN) };
-  // Nur speichern, wenn sich mehr als der Zeitstempel geändert hat (sonst jede Stunde ein Commit)
+  // Nur speichern, wenn sich mehr als der Zeitstempel geändert hat (sonst jede Stunde ein Commit); einmal am Tag trotzdem, damit der Nacht-Check sieht, dass der Abruf läuft
   const alt = fs.existsSync('docs/hallen-frei.json') ? JSON.parse(fs.readFileSync('docs/hallen-frei.json', 'utf8')) : null;
-  if (alt && JSON.stringify({ ...alt, stand: '' }) === JSON.stringify({ ...out, stand: '' })) { console.log('Unverändert.'); return; }
+  if (alt && JSON.stringify({ ...alt, stand: '' }) === JSON.stringify({ ...out, stand: '' }) && Date.now() - Date.parse(alt.stand) < 86400000) { console.log('Unverändert.'); return; }
   fs.writeFileSync('docs/hallen-frei.json', JSON.stringify(out));
   console.log('Hallen:', hallen.length, 'Events:', events.length, 'Freie Zeiten:', out.frei.length, 'Bytes:', JSON.stringify(out).length);
   for (const g of ['haupt', 'naehe']) for (const h of hallen.filter((x) => x.gruppe === g)) console.log(g, h.name, out.frei.filter((f) => f[0] === h.id).length);
