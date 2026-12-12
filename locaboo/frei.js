@@ -32,7 +32,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
       ...p, manager_id: $('#manager_id').val(), season_mode: $('#season_mode').val(), widget: $('#widget_mode').val(),
     }).done(ok).fail((x) => ok({ fehler: x.status }))), { from: tag(von), to: tag(bis), mode: 'Week', date: tag(von), locations: hallen.map((h) => h.id) });
     if (r.fehler || !Array.isArray(r.events)) throw new Error(`Locaboo antwortet nicht (${tag(von)}): ${r.fehler}`);
-    for (const e of r.events) events.push({ r: String(e.resource), s: e.start, e: e.end, k: e.customer_name || '' });
+    for (const e of r.events) events.push({ r: String(e.resource), s: e.start, e: e.end, k: e.customer_name || '', t: e.booking_title || '' });
     letzte = r.events.length ? tag(bis) : letzte;
     for (const [id, list] of Object.entries(r.holidays || {})) for (const h of list) if (h.is_closing_time || h.is_holiday) { const l = (sperren[id] ||= []); if (!l.some((x) => x[0] === h.from && x[1] === h.to)) l.push([h.from, h.to, h.title || '']) }
   }
@@ -66,7 +66,16 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
     const k = [e.r, wd, e.s.slice(11, 16), e.e.slice(11, 16)].join('|');
     const v = sgbo.get(k) || sgbo.set(k, [d, d]).get(k); if (d < v[0]) v[0] = d; if (d > v[1]) v[1] = d;
   }
+  // Lange Belegungen (ab 8 Stunden am Tag, z. B. Sanierung): je Halle und Titel erster und letzter Tag
+  const lang = new Map();
+  for (const e of events) {
+    if (e.e.slice(0, 10) === e.s.slice(0, 10) && min(e.e.slice(11, 16)) - min(e.s.slice(11, 16)) < 480) continue;
+    const k = `${e.r}|${e.k} ${e.t}`.trim();
+    const v = lang.get(k) || lang.set(k, [e.s.slice(0, 10), e.e.slice(0, 10), 0]).get(k);
+    if (e.s.slice(0, 10) < v[0]) v[0] = e.s.slice(0, 10); if (e.e.slice(0, 10) > v[1]) v[1] = e.e.slice(0, 10); v[2]++;
+  }
   const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, buchungenBis: letzte, sperren: Object.fromEntries(Object.entries(sperren).filter(([id]) => hallen.some((h) => h.id === id))),
+    lang: [...lang].map(([k, v]) => [k.split('|')[0], k.split('|').slice(1).join('|'), ...v]),
     sgbo: [...sgbo].map(([k, v]) => [...k.split('|').map((x, i) => (i === 1 ? Number(x) : x)), ...v]), frei: frei.filter(([, , s, e]) => min(e) - min(s) >= MIN_MINUTEN) };
   fs.writeFileSync('docs/hallen-frei.json', JSON.stringify(out));
   console.log('Hallen:', hallen.length, 'Events:', events.length, 'Freie Zeiten:', out.frei.length, 'Bytes:', JSON.stringify(out).length);
