@@ -2,7 +2,7 @@ name: Spielplan von nuLiga holen
 
 on:
   schedule:
-    - cron: '17 * * * *'   # stündlich, jeweils um :17
+    - cron: '4 * * * *'    # stündlich um :04 (GitHub startet oft Minuten später); die Datenbank holt die Datei um :23
   workflow_dispatch:        # zusätzlich per Knopfdruck startbar
 
 permissions:
