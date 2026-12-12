@@ -29,24 +29,29 @@ const TEAMS = [
 
 const dec = s => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&auml;/g, 'ä').replace(/&ouml;/g, 'ö').replace(/&uuml;/g, 'ü').replace(/&Auml;/g, 'Ä').replace(/&Ouml;/g, 'Ö').replace(/&Uuml;/g, 'Ü').replace(/&szlig;/g, 'ß').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
 const txt = h => dec(h.replace(/<[^>]+>/g, ' '));
+const CANCELLED = /Spielverzicht|nicht angetreten|zurückgezogen|abgesetzt|abgesagt|ausgefallen|fällt aus/i;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function parse(html) {
   const out = []; let date = '';
   for (const t of html.split(/<table/i).slice(1)) {
     if (!/Heimmannschaft/.test(t)) continue;
-    const rows = t.split(/<tr/i).slice(1).map(tr => [...tr.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => txt(m[1])));
+    const trs = t.split(/<tr/i).slice(1);
+    const rows = trs.map(tr => [...tr.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => txt(m[1])));
     const hi = rows.findIndex(r => r.some(c => /Heimmannschaft/.test(c))); if (hi < 0) continue;
     const H = rows[hi]; const idx = n => H.findIndex(c => new RegExp(n, 'i').test(c));
     const col = { t: idx('^Zeit'), home: idx('Heimmannschaft'), away: idx('Gastmannschaft'), nr: idx('^Nr'), ort: idx('^(Ort|Halle)') };
-    for (const c of rows.slice(hi + 1)) {
+    for (const [i, c] of rows.entries()) {
+      if (i <= hi) continue;
       if (c.length < 6) continue; const off = H.length - c.length; const g = i => (i >= 0 && i - off >= 0) ? c[i - off] : '';
       const di = c.findIndex(x => /^\d{2}\.\d{2}\.\d{4}$/.test(x)); if (di >= 0) date = c[di];
       const time = (/^(\d{1,2}:\d{2})/.exec(g(col.t)) || [])[1] || '', home = g(col.home)  // „17:00 t“ = verlegt: Kennzeichen ignorieren
       , away = g(col.away), res = g(col.away + 1);
       if (!/^\d{1,2}:\d{2}$/.test(time) || !home || !away || /spielfrei/i.test(home + away) || !date) continue;
       const [dd, mm, yy] = date.split('.');
-      out.push({ d: `${yy}-${mm}-${dd}`, t: time.padStart(5, '0'), h: home, a: away, v: g(col.ort), nr: g(col.nr), res: /^\d+:\d+$/.test(res) ? res : '' });
+      // Spielverzicht, nicht angetreten, zurückgezogen, abgesetzt: steht nur als Hinweis (title) in der Zeile – Spiel fällt aus
+      const gone = CANCELLED.test([...trs[i].matchAll(/title="([^"]*)"/gi)].map(m => dec(m[1])).join(' | '));
+      out.push({ d: `${yy}-${mm}-${dd}`, t: time.padStart(5, '0'), h: home, a: away, v: g(col.ort), nr: g(col.nr), res: gone ? 'abgesagt' : /^\d+:\d+$/.test(res) ? res : '' });
     }
   }
   return out;
