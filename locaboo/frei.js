@@ -5,6 +5,7 @@ const fs = require('fs');
 const URL = 'https://booking.locaboo.com/de/landessportbund-bremen/kalenderbuchung';
 const HAUPT = /BSA Hemelingen|Wilhelm-Olbers|Parsevalstra|BSA Blockdiek/i;
 const NAEHE = /Sebaldsbr|Gesamtschule Bremen-Ost- Dreifach|Koblenzer|Schevemoor|Julius-Brecht|Kurt-Schumacher|Gymnasium Horn|Gesamtschule Mitte|Habenhausen/i;
+const SGBO_HALLEN = /Carl-Goerdeler|In der Vahr|Osterhop|Paul-Singer|Witzleben/i; // weitere Hallen mit SGBO-Buchungen (für den Abgleich, nicht für freie Zeiten)
 const GROSS = /dreifach|doppel|zweifach|mehrzweck|BSA |Halle 1/i;
 const FENSTER = ['16:00', '22:00']; // nur Mo–Fr (Daniel, 12.12.)
 const MIN_MINUTEN = 60;
@@ -19,8 +20,8 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
   const page = await browser.newPage();
   await page.goto(URL, { waitUntil: 'networkidle', timeout: 90000 });
   const hallen = (await page.evaluate(() => window.locationArray.map((l) => ({ id: String(l.id), name: l.text_name }))))
-    .filter((h) => HAUPT.test(h.name) || GROSS.test(h.name))
-    .map((h) => ({ ...h, gruppe: HAUPT.test(h.name) ? 'haupt' : NAEHE.test(h.name) ? 'naehe' : 'bremen' }));
+    .filter((h) => HAUPT.test(h.name) || GROSS.test(h.name) || SGBO_HALLEN.test(h.name))
+    .map((h) => ({ ...h, gruppe: HAUPT.test(h.name) ? 'haupt' : NAEHE.test(h.name) ? 'naehe' : GROSS.test(h.name) ? 'bremen' : 'sgbo' }));
 
   const heute = new Date(); heute.setUTCHours(0, 0, 0, 0);
   const events = [], sperren = {};
@@ -52,7 +53,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
     const day = tag(d), wd = (d.getUTCDay() + 6) % 7; // 0 = Mo
     if (wd > 4) continue;
     const [a, b] = FENSTER.map(min);
-    for (const h of hallen) {
+    for (const h of hallen.filter((x) => x.gruppe !== 'sgbo')) {
       if ((sperren[h.id] || []).some(([f, t]) => f.slice(0, 10) <= day && day <= t.slice(0, 10))) continue;
       const busy = (belegt.get(`${h.id}|${day}`) || []).sort((x, y) => x[0] - y[0]);
       let t = a;
