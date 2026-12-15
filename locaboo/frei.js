@@ -23,6 +23,8 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
   const browser = await chromium.launch();
   const page = await browser.newPage();
   await page.goto(URL, { waitUntil: 'networkidle', timeout: 90000 });
+  // Teilfelder (z. B. „1. Drittel“) haben eigene IDs; eine Buchung darauf belegt für uns die ganze Halle (Daniel, 15.12.)
+  const teil = new Map(await page.evaluate(() => window.locationArray.flatMap((l) => (l.children || []).map((c) => [String(c.id), String(l.id)]))));
   const hallen = (await page.evaluate(() => window.locationArray.map((l) => ({ id: String(l.id), name: l.text_name }))))
     .filter((h) => HAUPT.test(h.name) || GROSS.test(h.name) || SGBO_HALLEN.test(h.name))
     .map((h) => ({ ...h, gruppe: HAUPT.test(h.name) ? 'haupt' : !DREI.test(h.name) ? 'sgbo' : NAEHE.test(h.name) ? 'naehe' : 'bremen' }));
@@ -38,7 +40,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
       ...p, manager_id: $('#manager_id').val(), season_mode: $('#season_mode').val(), widget: $('#widget_mode').val(),
     }).done(ok).fail((x) => ok({ fehler: x.status }))), { from: tag(von), to: tag(bis), mode: 'Week', date: tag(von), locations: hallen.map((h) => h.id) });
     if (r.fehler || !Array.isArray(r.events)) throw new Error(`Locaboo antwortet nicht (${tag(von)}): ${r.fehler}`);
-    for (const e of r.events) events.push({ r: String(e.resource), s: e.start, e: e.end, k: e.customer_name || '', t: e.booking_title || '' });
+    for (const e of r.events) events.push({ r: teil.get(String(e.resource)) || String(e.resource), s: e.start, e: e.end, k: e.customer_name || '', t: e.booking_title || '' });
     // Ein leerer Monat mitten im Zeitraum heißt: Locaboo hat nicht vollständig geantwortet (sonst wäre alles „frei“). Abbrechen, nichts speichern.
     if (r.events.length && leer) throw new Error(`Locaboo: Monat ab ${leer} ohne Buchungen, danach wieder Buchungen – Abruf unvollständig`);
     if (!r.events.length && !leer) leer = tag(von);
