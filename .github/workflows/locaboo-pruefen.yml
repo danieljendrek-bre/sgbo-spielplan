@@ -1,0 +1,16 @@
+# Einmalige Prüfung (wird wieder entfernt): Roh-Events aus Locaboo ins Log, nur lesen, speichert nichts.
+name: Locaboo prüfen (einmalig)
+on:
+  push:
+    branches: [claude/project-thread-zrvdgo]
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm i --no-save playwright@1.66.0 && npx playwright install --with-deps chromium
+      - run: node locaboo/pruefen.js
