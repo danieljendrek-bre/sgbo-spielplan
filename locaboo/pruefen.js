@@ -1,7 +1,7 @@
 // Einmalige Prüfung (wird wieder entfernt): Roh-Events aus Locaboo für Stichproben ausgeben.
 const { chromium } = require('playwright');
 const URL = 'https://booking.locaboo.com/de/landessportbund-bremen/kalenderbuchung';
-const IDS = ['27284', '27281', '27149', '27236', '27251', '27227'];
+const IDS = ['27261', '27284', '27281', '27149', '27236', '27251', '27227'];
 const WOCHEN = [['2027-01-11', '2027-01-15'], ['2027-03-08', '2027-03-12'], ['2027-09-13', '2027-09-17']];
 (async () => {
   const browser = await chromium.launch();
