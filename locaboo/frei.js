@@ -8,6 +8,9 @@ const HAUPT = /BSA Hemelingen|Wilhelm-Olbers|Parsevalstra|BSA Blockdiek/i;
 const NAEHE = /Sebaldsbr|Gesamtschule Bremen-Ost- Dreifach|Koblenzer|Schevemoor|Julius-Brecht|Kurt-Schumacher|Gymnasium Horn|Gesamtschule Mitte|Habenhausen/i;
 const SGBO_HALLEN = /Carl-Goerdeler|In der Vahr|Osterhop|Paul-Singer|Witzleben/i; // weitere Hallen mit SGBO-Buchungen (für den Abgleich, nicht für freie Zeiten)
 const GROSS = /dreifach|doppel|zweifach|mehrzweck|BSA |Halle 1/i;
+// Nur Dreifachhallen sind für uns interessant (Daniel, 15.12.): Haupthallen, Name mit „Dreifach“ oder Bezirkssportanlage (BSA, ohne Größe im Namen).
+// Alle anderen nur noch für den SGBO-Abgleich (Gruppe sgbo): keine freien Zeiten, keine Sperr-Meldungen, nicht in der App.
+const DREI = /dreifach|BSA /i;
 const FENSTER = ['16:00', '22:00']; // nur Mo–Fr (Daniel, 12.12.)
 const MIN_MINUTEN = 60;
 const MONATE = 36; // öffentlich sichtbare Buchungen reichen derzeit bis Ende 2028
@@ -22,7 +25,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
   await page.goto(URL, { waitUntil: 'networkidle', timeout: 90000 });
   const hallen = (await page.evaluate(() => window.locationArray.map((l) => ({ id: String(l.id), name: l.text_name }))))
     .filter((h) => HAUPT.test(h.name) || GROSS.test(h.name) || SGBO_HALLEN.test(h.name))
-    .map((h) => ({ ...h, gruppe: HAUPT.test(h.name) ? 'haupt' : NAEHE.test(h.name) ? 'naehe' : GROSS.test(h.name) ? 'bremen' : 'sgbo' }));
+    .map((h) => ({ ...h, gruppe: HAUPT.test(h.name) ? 'haupt' : !DREI.test(h.name) ? 'sgbo' : NAEHE.test(h.name) ? 'naehe' : 'bremen' }));
 
   const heute = new Date(); heute.setUTCHours(0, 0, 0, 0);
   const events = [], sperren = {};
@@ -80,7 +83,7 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
     const v = lang.get(k) || lang.set(k, [e.s.slice(0, 10), e.e.slice(0, 10), 0]).get(k);
     if (e.s.slice(0, 10) < v[0]) v[0] = e.s.slice(0, 10); if (e.e.slice(0, 10) > v[1]) v[1] = e.e.slice(0, 10); v[2]++;
   }
-  const bekannt = (id) => hallen.some((h) => h.id === id);
+  const bekannt = (id) => hallen.some((h) => h.id === id && h.gruppe !== 'sgbo');
   const out = { stand: new Date().toISOString(), fenster: FENSTER, minMinuten: MIN_MINUTEN, hallen, buchungenBis: letzte, sperren: Object.fromEntries(Object.entries(sperren).filter(([id]) => bekannt(id))),
     lang: [...lang].map(([k, v]) => [k.split('|')[0], k.split('|').slice(1).join('|'), ...v]).filter(([id]) => bekannt(id)),
     sgbo: [...sgbo].map(([k, v]) => [...k.split('|').map((x, i) => (i === 1 ? Number(x) : x)), ...v]), frei: frei.filter(([, , s, e]) => min(e) - min(s) >= MIN_MINUTEN) };
