@@ -109,15 +109,19 @@ async function main() {
         // ohne Wertung: Punkte als „pkt“ behalten, als Ergebnis das echte aus dem Spielbericht (sonst bleiben die Punkte stehen)
         if (T.punkte && PUNKTE.test(g.res) && meeting) {
           g.pkt = g.res;
-          const prev = old.find(o => o.team === T.team && o.nr === g.nr && o.pkt === g.pkt && o.res && !PUNKTE.test(o.res));
-          if (prev && Date.now() - Date.parse(g.d) > RECHECK) g.res = prev.res;
+          const same = old.find(o => o.team === T.team && o.league === T.league && o.nr === g.nr && o.pkt === g.pkt);
+          const prev = same && same.res && !PUNKTE.test(same.res) ? same : null;
+          const alt = Date.now() - Date.parse(g.d) > RECHECK;
+          if (prev && alt) g.res = prev.res;
+          // schon versucht, Bericht ohne echtes Ergebnis: nach 14 Tagen nicht mehr stündlich nachfragen
+          else if (same && !prev && Date.now() - Date.parse(g.d) > 14 * DAY) { }
           else try {
-            const r = await fetch(BASE + 'groupMeetingReport?meeting=' + meeting + '&championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&group=' + T.group, { headers: { 'User-Agent': UA } });
+            const r = await fetch(BASE + 'groupMeetingReport?meeting=' + meeting + '&championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&group=' + T.group, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const score = parseScore(await r.text());
             if (score && !PUNKTE.test(score)) g.res = score; else if (prev) g.res = prev.res;
             await sleep(700);
-          } catch (e) { if (prev) g.res = prev.res; console.error('FEHLER Spielbericht', T.team, g.nr, e.message) }
+          } catch (e) { if (prev) g.res = prev.res; console.error('FEHLER Spielbericht', T.team, g.nr, e.message); await sleep(700) }
         }
         games.push(Object.assign(g, { team: T.team, league: T.league }));
       }
