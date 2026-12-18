@@ -17,14 +17,15 @@ const TEAMS = [
   { team: '2. Damen', champ: 'HRBN 26/27', group: 489628, league: 'Regionsliga Frauen Süd' },
   { team: 'Weibliche C-Jugend', champ: 'HRBN 26/27', group: 489796, league: 'Regionsoberliga wJC' },
   // D- und E-Jugend: Hauptrunde (ab Oktober) und abgeschlossene Vorrunde. Tabelle nur aus der D-Hauptrunde (E-Jugend spielt ohne Wertung).
+  // punkte: nuLiga zeigt im Spielplan nur Punkte (2:0, 1:1, 0:2); das echte Ergebnis steht im Spielbericht.
   { team: 'Weibliche D-Jugend', champ: 'HRBN 26/27', group: 526425, league: 'Regionsklasse wJD Hauptrunde' },
   { team: 'Weibliche D-Jugend', champ: 'HRBN 26/27', group: 489570, league: 'Regionsliga wJD', table: false },
-  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 526432, league: 'Regionsklasse wJE Hauptrunde', table: false },
-  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 506401, league: 'Regionsklasse wJE', table: false },
+  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 526432, league: 'Regionsklasse wJE Hauptrunde', table: false, punkte: true },
+  { team: 'Weibliche E-Jugend', champ: 'HRBN 26/27', group: 506401, league: 'Regionsklasse wJE', table: false, punkte: true },
   { team: 'Männliche D-Jugend', champ: 'HRBN 26/27', group: 525802, league: 'Regionsklasse mJD Hauptrunde' },
   { team: 'Männliche D-Jugend', champ: 'HRBN 26/27', group: 489353, league: 'Regionsklasse mJD', table: false },
-  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 525826, league: 'Regionsklasse gJE Hauptrunde', table: false },
-  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 506381, league: 'Regionsklasse mJE', table: false },
+  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 525826, league: 'Regionsklasse gJE Hauptrunde', table: false, punkte: true },
+  { team: 'Männliche E-Jugend', champ: 'HRBN 26/27', group: 506381, league: 'Regionsklasse mJE', table: false, punkte: true },
 ];
 
 const dec = s => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&auml;/g, 'ä').replace(/&ouml;/g, 'ö').replace(/&uuml;/g, 'ü').replace(/&Auml;/g, 'Ä').replace(/&Ouml;/g, 'Ö').replace(/&Uuml;/g, 'Ü').replace(/&szlig;/g, 'ß').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
@@ -51,11 +52,24 @@ function parse(html) {
       const [dd, mm, yy] = date.split('.');
       // Spielverzicht, nicht angetreten, zurückgezogen, abgesetzt: steht nur als Hinweis (title) in der Zeile – Spiel fällt aus
       const gone = CANCELLED.test([...trs[i].matchAll(/title="([^"]*)"/gi)].map(m => dec(m[1])).join(' | '));
-      out.push({ d: `${yy}-${mm}-${dd}`, t: time.padStart(5, '0'), h: home, a: away, v: g(col.ort), nr: g(col.nr), res: gone ? 'abgesagt' : /^\d+:\d+$/.test(res) ? res : '' });
+      const meeting = (/groupMeetingReport\?meeting=(\d+)/.exec(trs[i]) || [])[1] || '';
+      out.push({ d: `${yy}-${mm}-${dd}`, t: time.padStart(5, '0'), h: home, a: away, v: g(col.ort), nr: g(col.nr), res: gone ? 'abgesagt' : /^\d+:\d+$/.test(res) ? res : '', meeting });
     }
   }
   return out;
 }
+
+// Echtes Endergebnis aus dem Schiedsrichterbericht des Spielberichts („Ergebnis 12:24 (6:10)“)
+function parseScore(html) {
+  const part = (html.split(/<h2[^>]*>\s*Schiedsrichterbericht\s*<\/h2>/i)[1] || '').split(/<\/table>/i)[0];
+  for (const tr of part.split(/<tr/i).slice(1)) {
+    const c = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(m => txt(m[1]));
+    if (c[0] === 'Ergebnis') return (/^\d{1,3}:\d{1,3}/.exec(c[1] || '') || [])[0] || '';
+  }
+  return '';
+}
+const PUNKTE = /^(2:0|0:2|1:1)$/;
+const RECHECK = 3 * DAY; // Berichte der letzten Tage erneut lesen (nachträgliche Korrekturen)
 
 // Tabellenstand einer Gruppe: Rang, Mannschaft, Begegnungen, S, U, N, Tore, +/-, Punkte
 function parseTable(html) {
@@ -83,13 +97,30 @@ function write(file, body) {
 
 async function main() {
   const games = []; const errors = []; const tables = []; const tableErrors = []; const failedKeys = new Set();
+  let old = []; try { old = JSON.parse(fs.readFileSync(OUT, 'utf8')).games || [] } catch (e) { }
   for (const T of TEAMS) {
     const url = BASE + 'groupPage?championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&displayDetail=meetings&displayTyp=gesamt&group=' + T.group;
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA } }); if (!r.ok) throw new Error('HTTP ' + r.status);
       const mine = parse(await r.text()).filter(x => /^SG Bremen-Ost/.test(x.h) || /^SG Bremen-Ost/.test(x.a));
       if (!mine.length) throw new Error('keine Spiele gefunden (Seitenaufbau geändert oder Saison noch leer?)');
-      mine.forEach(x => games.push(Object.assign({}, x, { team: T.team, league: T.league })));
+      for (const x of mine) {
+        const { meeting, ...g } = x;
+        // ohne Wertung: Punkte als „pkt“ behalten, als Ergebnis das echte aus dem Spielbericht (sonst bleiben die Punkte stehen)
+        if (T.punkte && PUNKTE.test(g.res) && meeting) {
+          g.pkt = g.res;
+          const prev = old.find(o => o.team === T.team && o.nr === g.nr && o.pkt === g.pkt && o.res && !PUNKTE.test(o.res));
+          if (prev && Date.now() - Date.parse(g.d) > RECHECK) g.res = prev.res;
+          else try {
+            const r = await fetch(BASE + 'groupMeetingReport?meeting=' + meeting + '&championship=' + encodeURIComponent(T.champ).replace(/%20/g, '+') + '&group=' + T.group, { headers: { 'User-Agent': UA } });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const score = parseScore(await r.text());
+            if (score && !PUNKTE.test(score)) g.res = score; else if (prev) g.res = prev.res;
+            await sleep(700);
+          } catch (e) { if (prev) g.res = prev.res; console.error('FEHLER Spielbericht', T.team, g.nr, e.message) }
+        }
+        games.push(Object.assign(g, { team: T.team, league: T.league }));
+      }
       console.log(T.team.padEnd(20), mine.length, 'Spiele,', mine.filter(x => x.res).length, 'mit Ergebnis');
     } catch (e) { errors.push(T.team + ': ' + e.message); failedKeys.add(T.team + '|' + T.league); console.error('FEHLER', T.team, e.message) }
     await sleep(700); // schonend gegenüber nuLiga
@@ -104,7 +135,6 @@ async function main() {
     await sleep(700);
   }
   // Schutz: bei Teilausfall alte Daten dieser Mannschaften behalten
-  let old = []; try { old = JSON.parse(fs.readFileSync(OUT, 'utf8')).games || [] } catch (e) { }
   // je Staffel (Mannschaft + Liga): eine Mannschaft kann Vor- und Hauptrunde haben
   old.filter(g => failedKeys.has(g.team + '|' + g.league)).forEach(g => games.push(g));
   // Tabellen: bei Ausfall (oder plötzlich fehlender Tabelle) alten Stand dieser Mannschaften behalten
