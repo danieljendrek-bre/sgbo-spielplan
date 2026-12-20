@@ -151,6 +151,8 @@ async function main() {
   games.sort((a, b) => (a.d + a.t + a.team).localeCompare(b.d + b.t + b.team));
   if (write(OUT, { updated: now, source: 'nuLiga / HVNB', games })) console.log('Geschrieben:', games.length, 'Spiele ->', OUT);
   else console.log('Spiele: keine Änderungen.');
+  // Teilfehler: Daten der übrigen Mannschaften werden trotzdem gespeichert; der Lauf endet danach rot (sonst merkt niemand, dass eine Mannschaft nicht mehr kommt)
+  if (errors.length) fs.writeFileSync('fehler.txt', errors.join('\n') + '\n');
   if (errors.length) console.log('Teilfehler:', errors.join(' | '));
 }
 main().catch(e => { console.error(e); process.exit(1) });
