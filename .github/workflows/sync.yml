@@ -33,5 +33,6 @@ jobs:
           for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 10; done
           exit 1
       - name: Teilfehler melden
+        if: always()
         run: |
           if [ -s fehler.txt ]; then echo "::error::nuLiga-Abruf mit Teilfehlern (alte Daten dieser Mannschaften bleiben stehen):"; cat fehler.txt; exit 1; fi
