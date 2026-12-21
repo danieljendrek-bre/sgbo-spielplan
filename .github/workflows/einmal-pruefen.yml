@@ -1,0 +1,17 @@
+name: Einmal Locaboo prüfen (nur lesen)
+on:
+  push:
+    branches: [claude/project-thread-ie3p3l]
+permissions:
+  contents: read
+jobs:
+  lesen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm i --no-save playwright@1.66.0 && npx playwright install --with-deps chromium
+      - run: node einmal/pruefen.js
